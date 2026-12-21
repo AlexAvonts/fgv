@@ -11,7 +11,7 @@ namespace FGV.Ordenacao.Tests;
 public sealed class BooksOrdererTests
 {
     private static IBooksOrderer CreateOrderer(params SortCriterion[] criteria) =>
-        new BooksOrderer(new InMemorySortCriteriaProvider(criteria), new BookComparerFactory());
+        new BooksOrderer(new InMemorySortCriteriaProvider(criteria));
 
     /// <summary>
     /// Caso 1 do documento: título ascendente deve produzir os livros 3, 4, 1, 2.

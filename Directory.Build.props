@@ -4,13 +4,18 @@
     Configurações comuns a todos os projetos da solução.
     Centralizadas aqui para que a adição de um novo projeto herde automaticamente
     o mesmo contrato de compilação (versão da plataforma, nullable, documentação XML).
+
+    InvariantGlobalization NÃO é habilitado de propósito. Habilitá-lo removeria o ICU do
+    pacote e faria StringComparison.InvariantCulture degradar para comparação ordinal,
+    invalidando a decisão de projeto 5.3: títulos acentuados passariam a ser ordenados por
+    ponto de código ("Árvore" iria para depois de "Zebra"). O teste
+    Order_ComTitulosAcentuados_DeveUsarOrdemLinguistica protege essa decisão.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <InvariantGlobalization>true</InvariantGlobalization>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
   </PropertyGroup>

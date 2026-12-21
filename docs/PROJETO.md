@@ -22,25 +22,26 @@ execução sem que essa flexibilidade vaze para a interface pública do serviço
 ![Diagrama de classes](uml-class-diagram.png)
 
 O diagrama está organizado em quatro faixas horizontais, que correspondem às camadas lógicas
-da solução:
+da solução. Caixas em bege são tipos da biblioteca padrão do .NET, não código deste projeto:
 
 | Faixa | Responsabilidade |
 |---|---|
 | **Contrato público** | O que o cliente do serviço (CSO) enxerga: `IBooksOrderer`, `Book`, `OrdenacaoException` |
 | **Serviço e abstrações** | A implementação do caso de uso e as abstrações das quais ela depende |
-| **Configuração** | Tradução do arquivo de configuração em critérios de domínio validados |
-| **Estratégia de comparação** | A mecânica de comparação, montada por composição |
+| **Mecânica e configuração** | A leitura de atributos por nome, a regra de comparação de valores e a tradução do arquivo de configuração em critérios validados |
+| **Composição e uso programático** | O registro das implementações no contêiner de injeção de dependência e o provedor alternativo, usado quando os critérios vêm de código em vez de arquivo |
 
 ---
 
 ## 3. Visão geral da arquitetura
 
-O fluxo de uma requisição é direto:
+O fluxo é direto:
 
-1. `BooksOrderer` recebe, na construção, um `ISortCriteriaProvider` e um `IBookComparerFactory`.
+1. `BooksOrderer` recebe, na construção, um `ISortCriteriaProvider`.
 2. O provedor devolve a lista de `SortCriterion` lida do arquivo de configuração.
-3. A fábrica converte essa lista em um único `IComparer<Book>`, montado por composição.
-4. `Order` aplica esse comparador ao conjunto recebido e devolve uma nova lista ordenada.
+3. Ainda no construtor, cada critério vira um *passo* — o nome do atributo é resolvido numa
+   função de leitura e guardado junto da direção. É aqui que a configuração é validada.
+4. `Order` traduz os passos numa cadeia `OrderBy` → `ThenBy` do LINQ e devolve uma nova lista.
 
 ```
 appsettings.json
@@ -48,16 +49,16 @@ appsettings.json
       ▼
 SortingOptions ──► OptionsSortCriteriaProvider ──► SortCriterion[]
                                                         │
+                        BookAttributeAccessor (reflexão)│
+                                   └────────────────────┤
                                                         ▼
-                                           BookComparerFactory
+                                             SortStep[]  (plano validado)
                                                         │
-                       ┌────────────────────────────────┴───────────────┐
-                       ▼                                                ▼
-             BookAttributeComparer                            ReverseComparer<Book>
-                       └──────────────► CompositeComparer ◄─────────────┘
-                                               │
-                                               ▼
-                                         BooksOrderer.Order
+                                                        ▼
+                     BooksOrderer.Order:  OrderBy / OrderByDescending
+                                            └─► ThenBy / ThenByDescending  (× N-1)
+                                                        │
+                                            BookValueComparer.Instance
 ```
 
 ### Projetos da solução
@@ -75,24 +76,34 @@ qualquer hospedeiro — console, API web, serviço em segundo plano — sem alte
 
 ## 4. Padrões de projeto aplicados
 
-Nenhum deles foi inventado para este exercício; todos são soluções conhecidas para o problema
-que resolvem, conforme pedido pela seção "Estado da Arte" das instruções.
+As instruções pedem padrões "sempre que apropriado" e, logo em seguida, que não se invente
+solução própria quando já existe uma conhecida e comprovada. As duas frases puxam na mesma
+direção: **o padrão só entra onde a plataforma não resolve.**
 
 | Padrão | Onde | Por quê |
 |---|---|---|
-| **Strategy** | `IComparer<Book>` e `BookAttributeComparer` | A regra de comparação é o ponto de variação do sistema. A abstração usada é a da própria BCL, e não uma interface nova |
-| **Composite** | `CompositeComparer` | Permite tratar N critérios encadeados como um único comparador. É o que realiza o requisito de "um ou mais atributos" |
-| **Decorator** | `ReverseComparer<T>` | A direção descendente passa a ser uma composição, e não um `if` dentro de cada comparador |
-| **Factory** | `IBookComparerFactory` / `BookComparerFactory` | Isola a montagem da cadeia do serviço que a consome |
-| **Dependency Inversion** | `ISortCriteriaProvider` | O serviço depende da abstração da origem dos critérios, nunca de JSON, arquivo ou caminho |
-| **Options Pattern** | `SortingOptions` | Forma padrão do .NET de consumir configuração tipada |
+| **Dependency Inversion** | `ISortCriteriaProvider` | O serviço depende da abstração da origem dos critérios, nunca de JSON, arquivo ou caminho. É o que sustenta o requisito de desacoplamento |
+| **Options Pattern** | `SortingOptions` + `OptionsSortCriteriaProvider` | Forma padrão do .NET de consumir configuração tipada |
+| **Strategy** | `BookValueComparer` | A regra de comparação de valores é o único ponto de variação que a BCL não cobre. A abstração usada é `IComparer<T>`, da própria BCL, e a instância é criada por `Comparer<T>.Create` — nenhuma classe nova |
 
-### Por que a BCL em vez de abstrações próprias
+### Os padrões que foram deliberadamente NÃO usados
 
-As instruções pedem explicitamente o uso de recursos padrão da plataforma. A solução não
-declara uma interface própria de comparação: usa `IComparer<Book>`, que já existe, já é
-compreendida por qualquer desenvolvedor .NET e já é aceita por `Enumerable.OrderBy`. Da mesma
-forma, a ordenação não foi implementada — é a da BCL.
+Uma primeira versão desta solução montava a ordenação multi-critério compondo
+`IComparer<Book>`: um comparador por atributo (Strategy), um decorador de inversão para a
+direção descendente (Decorator) e um encadeador para a precedência entre critérios
+(Composite).
+
+**Esse desenho foi descartado.** Ele é correto e os padrões são legítimos, mas reimplementa
+exatamente o que `OrderBy` / `OrderByDescending` / `ThenBy` / `ThenByDescending` já fazem —
+e as instruções são explícitas:
+
+> Projetos não devem envolver a criação de novo código se o efeito pode ser conseguido
+> adequadamente, utilizando as instalações nos pacotes .Net Framework padrão.
+
+Aplicar Composite e Decorator para obter um efeito que o framework entrega pronto é padrão
+pelo padrão. A versão atual eliminou três classes (`BookAttributeComparer`,
+`ReverseComparer<T>`, `CompositeComparer`) e a fábrica que as montava, sem perder nenhum
+requisito. Ver a decisão 5.4.
 
 ---
 
@@ -125,7 +136,7 @@ inicialização descrita em 5.2.
 ### 5.2 Quando validar a configuração
 
 **Escolha: na construção do serviço (fail-fast).** Os critérios são lidos, validados e
-convertidos em um comparador no construtor de `BooksOrderer`. Um atributo inexistente ou uma
+convertidos num plano de ordenação no construtor de `BooksOrderer`. Um atributo inexistente ou uma
 direção desconhecida derrubam a inicialização da aplicação com mensagem acionável — que
 inclui a lista de atributos válidos —, em vez de falhar na primeira requisição em produção.
 
@@ -151,15 +162,53 @@ Valores não textuais são comparados pelo `IComparable` que já implementam. O 
 convertido para texto antes de comparar: isso produziria ordem lexicográfica e classificaria,
 por exemplo, o ano 999 como maior que 1000. Há teste cobrindo exatamente esse caso.
 
-### 5.4 Estabilidade da ordenação
+**Essa decisão tem uma dependência de build que precisa ser respeitada.** A cultura invariante
+só é linguística enquanto o ICU estiver disponível no pacote. Habilitar
+`InvariantGlobalization` — opção comum para reduzir o tamanho de publicações autocontidas —
+faria `StringComparison.InvariantCulture` degradar silenciosamente para comparação ordinal,
+anulando esta decisão sem quebrar a compilação. Por isso a opção está explicitamente
+**desabilitada** em `Directory.Build.props`, com comentário indicando o motivo, e protegida
+pelo teste `Order_ComTitulosAcentuados_DeveUsarOrdemLinguistica`.
 
-**Escolha: `Enumerable.OrderBy`, que é estável.** `List<T>.Sort` consome menos memória, mas usa
+### 5.4 Como aplicar vários critérios: LINQ ou comparadores compostos
+
+Esta é a decisão com maior impacto sobre a quantidade de código escrito.
+
+| Alternativa | A favor | Contra |
+|---|---|---|
+| Compor `IComparer<Book>` com Strategy + Decorator + Composite | Produz um comparador reutilizável fora do LINQ (`Array.Sort`, `SortedSet<T>`); padrões nomeáveis | **Reimplementa o que `ThenBy` já faz.** Três classes e uma fábrica de código novo |
+| **`OrderBy` / `OrderByDescending` + `ThenBy` / `ThenByDescending`** *(adotada)* | É a facilidade nativa da plataforma para exatamente este problema: N chaves, direção independente por chave, ordenação estável. Zero código de infraestrutura | O artefato intermediário é uma expressão LINQ, não um `IComparer<Book>` isolado |
+
+**Escolha: a cadeia LINQ.** A primeira alternativa chegou a ser implementada e foi removida.
+Ela é defensável como exercício de padrões, mas colide frontalmente com duas instruções da
+avaliação:
+
+> Projetos não devem envolver a criação de novo código se o efeito pode ser conseguido
+> adequadamente, utilizando as instalações nos pacotes .Net Framework padrão.
+
+> Não invente seu próprio projeto, quando já existe solução conhecida e comprovada.
+
+`IOrderedEnumerable<T>` **é** a solução conhecida e comprovada para ordenação multi-chave.
+Encapsular o mesmo comportamento em classes próprias seria aplicar padrão pelo padrão.
+
+O argumento a favor dos comparadores — reutilizá-los fora do LINQ — não tem respaldo em
+nenhum requisito. É especulação sobre uso futuro, e o enunciado é claro ao preferir a
+implementação simples. Se essa necessidade aparecer, converter o plano de ordenação em um
+`IComparer<Book>` é uma mudança interna a `BooksOrderer`, invisível para a interface pública.
+
+O que sobreviveu de código próprio foi apenas o que a plataforma não oferece: a resolução do
+atributo por nome (5.1) e a regra de comparação de valores (5.3). Esta última sequer declara
+uma classe — usa `Comparer<T>.Create`, a fábrica da BCL.
+
+### 5.5 Estabilidade da ordenação
+
+**Escolha: a cadeia `OrderBy`/`ThenBy`, que é estável.** `List<T>.Sort` consome menos memória, mas usa
 introsort e é instável: livros que nenhum critério distingue sairiam em ordem imprevisível e o
 resultado variaria entre execuções. O caso 3 da tabela de teste contém justamente um empate
 (livros 1 e 4 têm o mesmo autor e o mesmo ano), o que torna a estabilidade uma propriedade
 observável, não um detalhe acadêmico.
 
-### 5.5 Mutação da entrada
+### 5.6 Mutação da entrada
 
 **Escolha: o serviço nunca altera o conjunto recebido.** O caso de uso diz que o serviço
 "retorna o conjunto ordenado", não que reordena o conjunto de entrada. `Order` devolve sempre
@@ -167,7 +216,7 @@ uma nova lista. Combinado com a imutabilidade de `Book`, isso torna o serviço l
 colaterais e seguro para uso concorrente como singleton. Há teste verificando que a coleção
 de entrada permanece intacta.
 
-### 5.6 Tipos da assinatura pública
+### 5.7 Tipos da assinatura pública
 
 **Escolha: `IReadOnlyList<Book> Order(IEnumerable<Book>? books)`.**
 
@@ -178,7 +227,7 @@ de entrada permanece intacta.
 - `IReadOnlyList<Book>` na saída comunica que o resultado está ordenado e indexável, e que o
   chamador não deve modificá-lo.
 
-### 5.7 Nomenclatura
+### 5.8 Nomenclatura
 
 **Escolha: seguir o diagrama UML fornecido, ajustado às convenções do .NET.**
 
@@ -196,20 +245,57 @@ diagrama é o contrato formal, portanto prevalece. As adaptações foram:
 A interface ganhou o prefixo `I` (`IBooksOrderer`), também por convenção da plataforma. O nome
 `BooksOrderer` foi preservado para a classe concreta.
 
-### 5.8 Casos não especificados
+### 5.9 Casos não especificados
 
 | Situação | Comportamento adotado | Raciocínio |
 |---|---|---|
 | Conjunto `null` | Lança `OrdenacaoException` | Exigido pelo caso de teste |
 | Conjunto vazio | Devolve conjunto vazio | Exigido pelo caso de teste; não é erro |
 | Nenhum critério configurado | Devolve na ordem original | Uma configuração sem critérios é a instrução válida "não reordenar". Só o conjunto nulo foi definido como falha |
-| Elemento `null` dentro do conjunto | Agrupado no início do resultado | O caso de uso proíbe o conjunto nulo, não elementos nulos. Descartá-los perderia dados; lançar exceção extrapolaria o especificado |
-| Atributo com valor `null` | Ordena antes dos valores preenchidos | Coerente com o comportamento padrão de `Comparer<T>.Default` |
+| Elemento `null` dentro do conjunto | Tratado como atributo sem valor: agrupado antes dos livros preenchidos na direção ascendente e depois deles na descendente | O caso de uso proíbe o conjunto nulo, não elementos nulos. Descartá-los perderia dados; lançar exceção extrapolaria o especificado. Submetê-lo à mesma regra do atributo sem valor evita uma terceira regra de ordenação |
+| Atributo com valor `null` | Ordena antes dos valores preenchidos — e depois deles quando a direção é descendente, porque a inversão é aplicada pelo próprio `OrderByDescending` | Coerente com o comportamento padrão de `Comparer<T>.Default` |
 | Atributo inexistente na configuração | `OrdenacaoException` na inicialização, com a lista de atributos válidos | Ver 5.2 |
 | Direção inválida na configuração | `OrdenacaoException` na inicialização | A conversão é feita manualmente, e não pelo vinculador de configuração, justamente para produzir essa mensagem |
+| Direção fora de `SortDirection` no uso programático | `OrdenacaoException` na inicialização | C# permite converter qualquer inteiro para um tipo enumerado. Sem validação, o valor cairia no ramo descendente por ser apenas "diferente de `Ascending`": a mesma entrada inválida seria recusada vinda do arquivo e aceita vinda da API |
 | `appsettings.json` ausente | A aplicação roda e informa que não há critérios | O arquivo é opcional por padrão no host do .NET, e os critérios podem vir de variáveis de ambiente. A aplicação imprime explicitamente que nenhum critério foi configurado, de modo que a situação não passa despercebida |
 
-### 5.10 Códigos de saída da aplicação
+### 5.10 Como sinalizar erro: exceção própria ou da plataforma
+
+O mesmo princípio da decisão 5.4 — não criar código que a plataforma já oferece — foi aplicado
+aqui e produziu a resposta oposta, porque a especificação se pronuncia.
+
+**O tipo é um requisito nomeado.** O documento de caso de teste determina, para o conjunto
+nulo, que o serviço "deve lançar uma `OrdenacaoException`". Não existe tipo com esse nome na
+BCL, e as instruções exigem que o serviço passe no caso de teste fornecido. A criação do tipo
+não é, portanto, uma escolha de projeto: é o cumprimento literal de um requisito.
+
+| Alternativa | A favor | Contra |
+|---|---|---|
+| `ArgumentNullException` para o conjunto nulo | Tipo canônico do .NET para argumento nulo | **Reprova no caso de teste fornecido.** E não cobre as falhas de configuração, que não são argumentos |
+| `InvalidOperationException` para a configuração | Tipo da BCL, sem código novo | Obrigaria o hospedeiro a capturar dois tipos distintos para a mesma causa — "o serviço não pôde atender" |
+| **`OrdenacaoException` para ambos** *(adotada)* | Cumpre o requisito nomeado e unifica, num único `catch`, as duas formas de falha do serviço | Um tipo novo |
+
+Mesmo sem a imposição do enunciado, a escolha se sustentaria: a orientação da Microsoft é
+criar exceção própria quando o chamador precisa tratá-la de forma distinta das existentes, e
+aqui ele precisa. O serviço falha por duas causas — pré-condição violada pelo cliente e
+configuração inválida pelo operador — que, em tipos da BCL, cairiam em exceções diferentes.
+
+**As exceções da plataforma continuam sendo usadas onde cabem.** A linha divisória é quem
+cometeu o erro:
+
+| Situação | Quem errou | Exceção lançada |
+|---|---|---|
+| `new BooksOrderer(null)` | O programador que compôs o serviço — é um defeito, não uma condição de operação | `ArgumentNullException` |
+| `AddBooksOrdering(null, …)` | Idem | `ArgumentNullException` |
+| `Order(null)` | O cliente do serviço, violando a pré-condição do caso de uso | `OrdenacaoException` |
+| Atributo inexistente ou direção inválida na configuração | O operador, no `appsettings.json` | `OrdenacaoException` |
+| `appsettings.json` sintaticamente inválido | O operador — mas a falha nasce dentro do provedor de configuração do .NET | `InvalidDataException` (da BCL, apenas capturada) |
+
+A última linha é a prova de que nenhum tipo novo foi criado por hábito: para arquivo ilegível
+a plataforma já lança uma exceção adequada, e a aplicação apenas a captura e traduz em
+mensagem e código de saída. Ver 5.11.
+
+### 5.11 Códigos de saída da aplicação
 
 A aplicação de demonstração nunca deixa escapar um rastreamento de pilha por erro de
 operação. Ela distingue três desfechos, porque a causa e a correção são diferentes em cada um:
@@ -220,7 +306,7 @@ operação. Ela distingue três desfechos, porque a causa e a correção são di
 | `1` | Configuração lida, mas com conteúdo inválido — atributo inexistente, direção desconhecida | `OrdenacaoException` capturada; mensagem em `stderr` indicando o que corrigir |
 | `2` | Arquivo de configuração ilegível — JSON sintaticamente inválido | `InvalidDataException` capturada. Essa falha ocorre dentro do provedor de configuração do .NET, antes de qualquer código deste projeto rodar, e por isso não chega como `OrdenacaoException` |
 
-### 5.9 Formato do arquivo de configuração
+### 5.12 Formato do arquivo de configuração
 
 **Escolha: `appsettings.json` consumido pelo Options Pattern.**
 
@@ -241,8 +327,14 @@ erro clara quando o valor é desconhecido.
 
 ## 6. Como configurar a ordenação
 
-Edite `src/FGV.Ordenacao.App/appsettings.json` — ou o `appsettings.json` ao lado do executável
-publicado. **Nenhuma recompilação é necessária.**
+O arquivo que comanda a ordenação é o `appsettings.json` **que acompanha o executável** —
+`src/FGV.Ordenacao.App/bin/<configuração>/net10.0/appsettings.json` durante o
+desenvolvimento, ou o arquivo ao lado do binário publicado. Editá-lo e reexecutar o programa
+**não exige recompilação alguma**: é essa a demonstração do requisito especial.
+
+O arquivo em `src/FGV.Ordenacao.App/appsettings.json` é o original versionado, copiado para a
+pasta de saída pelo build. Alterá-lo também funciona, mas por ser código-fonte exige um
+`dotnet build` ou `dotnet run` para que a cópia chegue ao executável.
 
 ```json
 {
@@ -281,9 +373,15 @@ Os mesmos três casos de ordenação são executados uma segunda vez em
 a aplicação usa. Essa duplicação é intencional: é a prova executável de que os resultados são
 alcançáveis **apenas por configuração**, que é o requisito especial do caso de uso.
 
-A suíte cobre ainda: comparação numérica do ano de edição, imutabilidade da entrada,
-estabilidade diante de empate total, configuração vazia, atributo inexistente, direção
-inválida e nome de atributo em caixa diferente.
+A suíte cobre ainda: comparação numérica do ano de edição, ordem linguística de títulos
+acentuados, imutabilidade da entrada, estabilidade diante de empate total, configuração
+vazia, atributo inexistente, direção inválida e nome de atributo em caixa diferente.
+
+O teste `Order_ComTitulosAcentuados_DeveUsarOrdemLinguistica` merece destaque: ele é a guarda
+da decisão 5.3. Habilitar `InvariantGlobalization` no build removeria o ICU do pacote e faria
+`StringComparison.InvariantCulture` degradar para comparação ordinal — a solução continuaria
+compilando e todos os demais testes continuariam passando, mas "Árvore" passaria a ser
+ordenado depois de "Zebra". Só este teste falha nesse cenário.
 
 ---
 
@@ -292,19 +390,16 @@ inválida e nome de atributo em caixa diferente.
 Pré-requisito: **.NET SDK 10.0** ou superior. Nenhuma dependência de IDE.
 
 ```bash
-# da raiz da solução
-dotnet test          # executa a suíte completa
-dotnet run --project src/FGV.Ordenacao.App
-```
-
-Para gerar um pacote autocontido, que roda sem .NET instalado na máquina do avaliador:
-
-```bash
-dotnet publish src/FGV.Ordenacao.App -c Release -r win-x64 --self-contained true -o publish
+dotnet test                                   # suíte completa
+dotnet run --project src/FGV.Ordenacao.App    # demonstração
 ```
 
 Todas as dependências externas são pacotes oficiais da Microsoft (`Microsoft.Extensions.*`),
 restaurados pelo NuGet e incluídos na publicação.
+
+O guia completo — demonstração da troca de ordenação sem recompilar, cenários de erro com os
+respectivos códigos de saída e geração do pacote distribuível — está no
+[README](../README.md), para não haver duas fontes de verdade sobre execução.
 
 ---
 
@@ -313,7 +408,7 @@ restaurados pelo NuGet e incluídos na publicação.
 | Limitação | Caminho de evolução |
 |---|---|
 | Alterar a configuração exige reiniciar o processo | Trocar `IOptions<T>` por `IOptionsMonitor<T>` em `OptionsSortCriteriaProvider` |
-| O serviço é específico de `Book` | Generalizar para `IOrderer<T>`; a estrutura de comparadores já é agnóstica, apenas `BookAttributeAccessor` é tipado |
+| O serviço é específico de `Book` | Generalizar para `IOrderer<T>`; apenas `BookAttributeAccessor` e `BookValueComparer` são tipados, e a cadeia LINQ já é genérica |
 | Ordenação em memória | Para volumes que não cabem em memória, o mesmo contrato comportaria uma implementação que delegue a ordenação ao banco de dados |
 | Reflexão a cada leitura de atributo | Se um perfil de execução demonstrar que isso é gargalo real, trocar o delegado de reflexão por expressão compilada — alteração interna a uma classe, sem impacto no contrato |
 
@@ -326,8 +421,8 @@ restaurados pelo NuGet e incluídos na publicação.
 | Clareza e facilidade de manutenção | Classes pequenas, de responsabilidade única, sem heranças profundas nem metaprogramação além da leitura de propriedade |
 | Documentação | Comentários XML em todos os elementos públicos; comentários explicativos apenas onde o código não se explica, e sempre registrando a decisão tomada |
 | Correção | A suíte reproduz todos os casos do documento de teste |
-| Uso de elementos padrões | `IComparer<T>`, `Enumerable.OrderBy`, `Comparer<T>.Default`, Options Pattern, injeção de dependência — nada reimplementado |
+| Uso de elementos padrões | `OrderBy`/`ThenBy` para a ordenação multi-critério, `Comparer<T>.Create` e `Comparer<T>.Default` para a comparação, Options Pattern e injeção de dependência da plataforma, `ArgumentNullException` e `InvalidDataException` onde cabem. Nenhuma facilidade da BCL foi reimplementada — ver 5.4 e 5.10 |
 | Uso de frameworks | Apenas pacotes oficiais `Microsoft.Extensions.*`, restaurados via NuGet |
-| Desacoplamento | A interface pública não menciona configuração, comparadores nem tipos de biblioteca externa |
-| Estado da arte | Padrões consagrados, nomeados e justificados na seção 4 |
+| Desacoplamento | A interface pública não menciona configuração, critérios nem tipos de biblioteca externa |
+| Estado da arte | Padrões consagrados onde agregam, e deliberadamente ausentes onde a plataforma já resolve — justificados na seção 4 |
 | Plataforma | .NET 10, versão de produção (LTS), sem dependência residual de IDE |

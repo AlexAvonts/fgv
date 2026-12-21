@@ -32,11 +32,10 @@ public static class OrdenacaoServiceCollectionExtensions
 
         services.Configure<SortingOptions>(configuration.GetSection(SortingOptions.SectionName));
 
-        // Singleton: as três implementações são imutáveis após a construção e, por isso,
+        // Singleton: as duas implementações são imutáveis após a construção e, por isso,
         // seguras para uso concorrente. Resolver o serviço uma única vez também garante que
         // a validação da configuração ocorra uma vez só, na inicialização.
         services.AddSingleton<ISortCriteriaProvider, OptionsSortCriteriaProvider>();
-        services.AddSingleton<IBookComparerFactory, BookComparerFactory>();
         services.AddSingleton<IBooksOrderer, BooksOrderer>();
 
         return services;

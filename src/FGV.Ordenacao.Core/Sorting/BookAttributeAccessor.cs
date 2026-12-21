@@ -47,7 +47,7 @@ namespace FGV.Ordenacao.Core.Sorting;
 /// </remarks>
 internal static class BookAttributeAccessor
 {
-    private static readonly ConcurrentDictionary<string, Func<Book, object?>> AccessorCache =
+    private static readonly ConcurrentDictionary<string, Func<Book?, object?>> AccessorCache =
         new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -65,11 +65,14 @@ internal static class BookAttributeAccessor
     /// Obtém a função de leitura do atributo indicado.
     /// </summary>
     /// <param name="attributeName">Nome do atributo, sem distinção de maiúsculas e minúsculas.</param>
-    /// <returns>Função que extrai o valor do atributo de um livro.</returns>
+    /// <returns>
+    /// Função que extrai o valor do atributo de um livro, devolvendo <see langword="null"/>
+    /// quando o próprio livro é nulo.
+    /// </returns>
     /// <exception cref="OrdenacaoException">
     /// Lançada quando o nome é vazio ou não corresponde a nenhum atributo de <see cref="Book"/>.
     /// </exception>
-    public static Func<Book, object?> Resolve(string attributeName)
+    public static Func<Book?, object?> Resolve(string attributeName)
     {
         if (string.IsNullOrWhiteSpace(attributeName))
         {
@@ -81,7 +84,7 @@ internal static class BookAttributeAccessor
         return AccessorCache.GetOrAdd(attributeName.Trim(), CreateAccessor);
     }
 
-    private static Func<Book, object?> CreateAccessor(string attributeName)
+    private static Func<Book?, object?> CreateAccessor(string attributeName)
     {
         PropertyInfo? property = typeof(Book).GetProperty(
             attributeName,
@@ -94,6 +97,13 @@ internal static class BookAttributeAccessor
                 $"Atributos disponíveis: {string.Join(", ", AvailableAttributes)}.");
         }
 
-        return book => property.GetValue(book);
+        // O conjunto recebido pode conter elementos nulos: a anotação de nulidade do .NET é
+        // uma garantia de compilação, não de execução, e o caso de uso proíbe apenas o
+        // conjunto nulo. Sem esta guarda, PropertyInfo.GetValue(null) lançaria
+        // TargetException sobre uma propriedade de instância — um detalhe de implementação
+        // escapando pela interface pública do serviço, que documenta apenas
+        // OrdenacaoException. Devolvendo null, o livro nulo é tratado pela mesma regra dos
+        // atributos sem valor em BookValueComparer (decisão de projeto 5.9).
+        return book => book is null ? null : property.GetValue(book);
     }
 }
