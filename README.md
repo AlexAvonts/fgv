@@ -20,6 +20,9 @@ dotnet run --project src/FGV.Ordenacao.App    # executa a demonstração
 A demonstração imprime os critérios lidos da configuração, o conjunto recebido, o conjunto
 ordenado e os dois casos de borda da tabela de teste (conjunto vazio e conjunto nulo).
 
+> Guia completo de validação, com todos os cenários e saídas esperadas:
+> **[docs/COMO-TESTAR.md](docs/COMO-TESTAR.md)**
+
 ## Como alterar a ordenação
 
 Edite `src/FGV.Ordenacao.App/appsettings.json`. **Não recompile.**
@@ -52,6 +55,7 @@ FGV.Ordenacao/
 │   └── FGV.Ordenacao.Tests/     suíte xUnit (tabela do caso de teste)
 └── docs/
     ├── PROJETO.md               documento de projeto e decisões
+    ├── COMO-TESTAR.md           guia de execução e validação
     ├── uml-class-diagram.png    diagrama de classes UML
     └── enunciado/               material original da avaliação
 ```
