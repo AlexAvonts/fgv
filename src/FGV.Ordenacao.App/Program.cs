@@ -21,6 +21,7 @@ internal static class Program
 {
     private const int ExitSuccess = 0;
     private const int ExitConfigurationError = 1;
+    private const int ExitUnreadableConfigurationFile = 2;
 
     private static int Main(string[] args)
     {
@@ -44,6 +45,35 @@ internal static class Program
             Console.Error.WriteLine("Revise a seção 'Sorting' do arquivo appsettings.json.");
             return ExitConfigurationError;
         }
+        catch (InvalidDataException exception)
+        {
+            // Arquivo de configuração ilegível (JSON sintaticamente inválido). A falha ocorre
+            // dentro do provedor de configuração do .NET, antes que qualquer código deste
+            // projeto rode, e por isso não chega como OrdenacaoException. Recebe código de
+            // saída próprio porque a causa — e a correção — são diferentes: aqui o arquivo
+            // sequer pôde ser lido; no caso anterior ele foi lido e seu conteúdo é que estava
+            // errado.
+            Console.Error.WriteLine();
+            Console.Error.WriteLine($"Arquivo de configuração ilegível: {Innermost(exception).Message}");
+            Console.Error.WriteLine("Verifique se appsettings.json é um JSON válido.");
+            return ExitUnreadableConfigurationFile;
+        }
+    }
+
+    /// <summary>
+    /// Devolve a exceção mais interna da cadeia, que é a que descreve a causa real.
+    /// </summary>
+    /// <param name="exception">Exceção capturada.</param>
+    /// <returns>A exceção de origem.</returns>
+    private static Exception Innermost(Exception exception)
+    {
+        Exception current = exception;
+        while (current.InnerException is not null)
+        {
+            current = current.InnerException;
+        }
+
+        return current;
     }
 
     private static void Run(string[] args)

@@ -207,6 +207,18 @@ A interface ganhou o prefixo `I` (`IBooksOrderer`), também por convenção da p
 | Atributo com valor `null` | Ordena antes dos valores preenchidos | Coerente com o comportamento padrão de `Comparer<T>.Default` |
 | Atributo inexistente na configuração | `OrdenacaoException` na inicialização, com a lista de atributos válidos | Ver 5.2 |
 | Direção inválida na configuração | `OrdenacaoException` na inicialização | A conversão é feita manualmente, e não pelo vinculador de configuração, justamente para produzir essa mensagem |
+| `appsettings.json` ausente | A aplicação roda e informa que não há critérios | O arquivo é opcional por padrão no host do .NET, e os critérios podem vir de variáveis de ambiente. A aplicação imprime explicitamente que nenhum critério foi configurado, de modo que a situação não passa despercebida |
+
+### 5.10 Códigos de saída da aplicação
+
+A aplicação de demonstração nunca deixa escapar um rastreamento de pilha por erro de
+operação. Ela distingue três desfechos, porque a causa e a correção são diferentes em cada um:
+
+| Código | Situação | Tratamento |
+|---|---|---|
+| `0` | Execução bem-sucedida | — |
+| `1` | Configuração lida, mas com conteúdo inválido — atributo inexistente, direção desconhecida | `OrdenacaoException` capturada; mensagem em `stderr` indicando o que corrigir |
+| `2` | Arquivo de configuração ilegível — JSON sintaticamente inválido | `InvalidDataException` capturada. Essa falha ocorre dentro do provedor de configuração do .NET, antes de qualquer código deste projeto rodar, e por isso não chega como `OrdenacaoException` |
 
 ### 5.9 Formato do arquivo de configuração
 
