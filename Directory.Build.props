@@ -1,0 +1,18 @@
+<Project>
+
+  <!--
+    Configurações comuns a todos os projetos da solução.
+    Centralizadas aqui para que a adição de um novo projeto herde automaticamente
+    o mesmo contrato de compilação (versão da plataforma, nullable, documentação XML).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+
+</Project>

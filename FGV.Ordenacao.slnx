@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FGV.Ordenacao.App/FGV.Ordenacao.App.csproj" />
+    <Project Path="src/FGV.Ordenacao.Core/FGV.Ordenacao.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FGV.Ordenacao.Tests/FGV.Ordenacao.Tests.csproj" />
+  </Folder>
+</Solution>
