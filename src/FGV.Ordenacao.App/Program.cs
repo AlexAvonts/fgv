@@ -19,7 +19,34 @@ namespace FGV.Ordenacao.App;
 /// </remarks>
 internal static class Program
 {
-    private static void Main(string[] args)
+    private const int ExitSuccess = 0;
+    private const int ExitConfigurationError = 1;
+
+    private static int Main(string[] args)
+    {
+        // O console do Windows usa, por padrão, uma página de código que corrompe os
+        // caracteres acentuados dos títulos e das mensagens. Declarar UTF-8 explicitamente
+        // garante a mesma saída em qualquer terminal.
+        Console.OutputEncoding = System.Text.Encoding.UTF8;
+
+        try
+        {
+            Run(args);
+            return ExitSuccess;
+        }
+        catch (OrdenacaoException exception)
+        {
+            // Erro de configuração não é defeito de programação: o operador precisa de uma
+            // mensagem acionável e de um código de saída diferente de zero para o script que
+            // iniciou o processo, não de um rastreamento de pilha.
+            Console.Error.WriteLine();
+            Console.Error.WriteLine($"Erro de configuração: {exception.Message}");
+            Console.Error.WriteLine("Revise a seção 'Sorting' do arquivo appsettings.json.");
+            return ExitConfigurationError;
+        }
+    }
+
+    private static void Run(string[] args)
     {
         // A raiz de conteúdo é fixada no diretório do executável, e não no diretório de
         // trabalho do processo. Sem isso, a aplicação só encontraria appsettings.json quando
